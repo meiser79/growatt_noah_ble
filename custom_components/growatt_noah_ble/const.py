@@ -1,5 +1,10 @@
 DOMAIN = "growatt_noah_ble"
 
+# the protocol constants, stored in the entry data
+CONF_AES_KEY = "aes_key"
+CONF_AES_IV = "aes_iv"
+CONF_AUTH_KEY = "auth_key"
+
 CONF_MQTT_HOST = "mqtt_host"
 CONF_MQTT_PORT = "mqtt_port"
 CONF_WIFI_SSID = "wifi_ssid"

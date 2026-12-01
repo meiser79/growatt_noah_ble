@@ -4,8 +4,9 @@ from __future__ import annotations
 from homeassistant.components import bluetooth
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 
-from .coordinator import NoahConfigEntry, NoahCoordinator
+from .coordinator import NoahConfigEntry, NoahCoordinator, entry_keys
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
@@ -13,7 +14,11 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.
 async def async_setup_entry(hass: HomeAssistant, entry: NoahConfigEntry) -> bool:
     # no initial refresh: the first advertisement of the NOAH triggers a poll, after the
     # polling switch has restored its state
-    coordinator = NoahCoordinator(hass, entry)
+    keys = entry_keys(entry.data)
+    if keys is None:
+        # asks for them via re-authentication
+        raise ConfigEntryAuthFailed("the protocol keys are missing")
+    coordinator = NoahCoordinator(hass, entry, keys)
     entry.runtime_data = coordinator
     entry.async_on_unload(
         bluetooth.async_register_callback(

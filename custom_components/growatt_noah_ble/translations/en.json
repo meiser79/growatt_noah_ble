@@ -9,6 +9,22 @@
           "address": "Device"
         }
       },
+      "keys": {
+        "title": "{name}",
+        "description": "The protocol constants of the Growatt Bluetooth interface. They are the same for every device and not part of this integration.",
+        "data": {
+          "aes_key": "AES key",
+          "aes_iv": "AES IV",
+          "auth_key": "Authentication key",
+          "skip_check": "Skip connection test"
+        },
+        "data_description": {
+          "aes_key": "16 characters",
+          "aes_iv": "16 characters",
+          "auth_key": "Common device key written to parameter 0x36, 32 characters",
+          "skip_check": "Only checks the length of the keys. Wrong keys show up later as failed polls."
+        }
+      },
       "settings": {
         "title": "{name}",
         "description": "Which settings should Home Assistant keep on the NOAH?",
@@ -25,14 +41,32 @@
           "wifi_ssid": "Optional. Re-sent when the NOAH loses its WLAN connection.",
           "enforce": "Restores the MQTT server/port as soon as the NOAH forgets them and re-sends the WLAN credentials if the NOAH has no WLAN connection on two polls in a row."
         }
+      },
+      "reauth_confirm": {
+        "title": "Protocol keys for {name}",
+        "description": "The protocol constants of the Growatt Bluetooth interface are missing. Enter them once; they are the same for every device.",
+        "data": {
+          "aes_key": "AES key",
+          "aes_iv": "AES IV",
+          "auth_key": "Authentication key",
+          "skip_check": "Skip connection test"
+        },
+        "data_description": {
+          "aes_key": "16 characters",
+          "aes_iv": "16 characters",
+          "auth_key": "Common device key written to parameter 0x36, 32 characters",
+          "skip_check": "Only checks the length of the keys. Wrong keys show up later as failed polls."
+        }
       }
     },
     "error": {
+      "invalid_keys": "The AES key and the AES IV must be 16 characters each, and the authentication key must not be empty.",
       "not_in_range": "The NOAH is not in range of a Bluetooth adapter or proxy.",
-      "cannot_connect": "Bluetooth connection or authentication failed. Is the vendor app still connected?"
+      "cannot_connect": "Bluetooth connection or authentication failed. Are the keys correct, and is the vendor app not connected?"
     },
     "abort": {
-      "already_configured": "This NOAH is already configured."
+      "already_configured": "This NOAH is already configured.",
+      "reauth_successful": "The keys were saved."
     }
   },
   "options": {

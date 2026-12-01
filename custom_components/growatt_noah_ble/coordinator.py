@@ -22,6 +22,9 @@ from homeassistant.util import dt as dt_util
 from . import protocol as p
 from .client import NoahClient, NoahConnectError, NoahError
 from .const import (
+    CONF_AES_IV,
+    CONF_AES_KEY,
+    CONF_AUTH_KEY,
     CONF_ENFORCE,
     CONF_MQTT_HOST,
     CONF_MQTT_PORT,
@@ -49,6 +52,14 @@ NETWORK_IDS = [p.P_DHCP_LEASE_0, p.P_AUTH_KEY, p.P_DATA_INTERVAL]
 type NoahConfigEntry = ConfigEntry[NoahCoordinator]
 
 
+def entry_keys(data) -> p.Keys | None:
+    """The protocol constants entered by the user, or None if they are missing or malformed."""
+    try:
+        return p.Keys.from_text(data[CONF_AES_KEY], data[CONF_AES_IV], data[CONF_AUTH_KEY])
+    except (KeyError, ValueError):
+        return None
+
+
 @dataclass
 class NoahData:
     params: dict[int, str] = field(default_factory=dict)
@@ -64,7 +75,7 @@ class NoahData:
 class NoahCoordinator(DataUpdateCoordinator[NoahData]):
     config_entry: NoahConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: NoahConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: NoahConfigEntry, keys: p.Keys) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -73,6 +84,7 @@ class NoahCoordinator(DataUpdateCoordinator[NoahData]):
             update_interval=timedelta(minutes=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
         )
         self.address: str = entry.data[CONF_ADDRESS]
+        self._keys = keys
         self._lock = asyncio.Lock()
         self._offline_polls = 0
         self._next_wake_poll = 0.0
@@ -108,7 +120,7 @@ class NoahCoordinator(DataUpdateCoordinator[NoahData]):
             self._next_wake_poll = time.monotonic() + WAKE_POLL_THROTTLE
             _LOGGER.debug("Connecting to NOAH %s", self.address)
             try:
-                async with NoahClient(ble_device) as client:
+                async with NoahClient(ble_device, self._keys) as client:
                     return await action(client)
             except NoahConnectError:
                 # nothing was connected, so retrying soon can't block anyone (e.g. adapter still starting after boot)

@@ -37,7 +37,8 @@ The integration **only handles configuration**. It does not process the measurem
 1. *Settings → Devices & services → Add integration → Growatt NOAH (Bluetooth)*.
    If the NOAH is detected, it also shows up directly as a discovered device. It is recognised by the service UUID `0x00FF` together with the manufacturer data `G:61#…` or `g:61#…` (company ID `0x3A47` or `0x3A67`). The case of the letter is a state: `G` while the key stored in `0x36` differs from the common key, usually because the vendor app bound the NOAH to an account, and `g` while it holds the common key. Neither condition is enough on its own: unrelated ESP32 devices advertise `0x00FF` too, and other Growatt devices send `g:` without it. Other Growatt dataloggers in range (NEXA, GroPlug, a neighbour's NOAH) can still show up; check the MAC before adding one.
 2. Select the NOAH or enter its Bluetooth MAC address (see *Settings → Bluetooth → Advertisement monitor*).
-3. Enter the settings:
+3. Enter the protocol keys (see below). The integration connects to the NOAH once to check them; with *Skip connection test*, e.g. while the NOAH is asleep at night, only their length is checked.
+4. Enter the settings:
 
 | Option | Meaning |
 |---|---|
@@ -47,7 +48,19 @@ The integration **only handles configuration**. It does not process the measurem
 | Restore settings automatically | Turns automatic correction of MQTT and WLAN on or off. |
 | Poll interval | Minutes between two polls (default 10) |
 
-During setup the integration connects to the NOAH once as a test. The options can be changed later via *Configure*.
+The options can be changed later via *Configure*.
+
+### Protocol keys
+
+The Bluetooth interface is encrypted and requires an authentication key. These three values are the same for every Growatt datalogger, but they are not part of this integration and have to be entered during setup:
+
+| Field | Content |
+|---|---|
+| AES key | 16 characters |
+| AES IV | 16 characters |
+| Authentication key | Common device key written to parameter `0x36`, 32 characters |
+
+When a second NOAH is added, the values of the first are offered. If an entry has no valid keys, Home Assistant asks for them via *Re-authentication required*.
 
 ## Entities
 
@@ -125,11 +138,15 @@ logger:
     custom_components.growatt_noah_ble: debug
 ```
 
-The log then shows every connection ("Connecting to NOAH …" / "Disconnected from NOAH …"), every received Bluetooth notification as raw `rx …`, and every command decrypted in plain text. The WLAN password and a Bluetooth key other than the common key are replaced by `<n bytes redacted>`. The command line tool shows them in plain text.
+The log then shows every connection ("Connecting to NOAH …" / "Disconnected from NOAH …"), every received Bluetooth notification as raw `rx …`, and every command decrypted in plain text. The WLAN password and the Bluetooth key, the authentication key included, are replaced by `<n bytes redacted>`. The command line tool shows them in plain text.
 
 ## Command line tool
 
-`growatt_ble.py` uses the same protocol module and runs on any Linux machine with Bluetooth (`pip install bleak`):
+`growatt_ble.py` uses the same protocol module and runs on any Linux machine with Bluetooth (`pip install bleak`). It takes the protocol keys from the environment:
+
+```bash
+export GROWATT_AES_KEY=… GROWATT_AES_IV=… GROWATT_AUTH_KEY=…
+```
 
 ```bash
 # Scan for Bluetooth devices (* = Growatt datalogger)
@@ -177,7 +194,7 @@ totalLen u16 | protoVer u16 | dataLen u16 | addr u8 | func u8 | AES(data) | crc1
 | protoVer | `0x0006` app → device, `0x0007` device → app |
 | dataLen | 2 + length of the data before padding |
 | addr | always `0x01` |
-| AES | AES-128-CBC, key `<AES key>`, IV `<AES IV>`; PKCS#7 padding, but no extra block if the data is already a multiple of 16 bytes |
+| AES | AES-128-CBC with the AES key and IV from the protocol keys; PKCS#7 padding, but no extra block if the data is already a multiple of 16 bytes |
 | crc16 | CRC-16/MODBUS over everything before it |
 
 The data always starts with the 10-character datalogger serial number (the app sends `0000000000`).
@@ -190,7 +207,7 @@ The data always starts with the 10-character datalogger serial number (the app s
 | `0x19` query | `count u16, id u16*` | `serial, count u16, status u8, {id u16, len u16, value}*` |
 | `0x17` Modbus | `len u16, Modbus RTU frame incl. CRC` | same |
 
-**Authentication:** The first command of every connection is `0x18` with parameter `0x36 = <authentication key>`. The datalogger also stores a device or account key in `0x36`, but it accepts the common key in addition to that one, so the common key works on devices set up with the vendor app too.
+**Authentication:** The first command of every connection is `0x18` with parameter `0x36` set to the authentication key from the protocol keys. The datalogger also stores a device or account key in `0x36`, but it accepts the common key in addition to that one, so the common key works on devices set up with the vendor app too.
 
 Right after connecting, the NOAH sends the notification `00 01 02 … 0e` once or twice. It is not a frame and is skipped.
 

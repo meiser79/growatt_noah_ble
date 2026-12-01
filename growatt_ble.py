@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Command line tool for the Growatt NOAH BLE protocol: decode btsnoop logs, read and set parameters.
 
-The protocol itself lives in custom_components/growatt_noah_ble/protocol.py.
+The protocol itself lives in custom_components/growatt_noah_ble/protocol.py. Its constants are not part of
+this code; set them in the environment as GROWATT_AES_KEY, GROWATT_AES_IV and GROWATT_AUTH_KEY.
 """
 import argparse
 import asyncio
@@ -13,6 +14,18 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "custom_components", "growatt_noah_ble"))
 import protocol as p  # noqa: E402
+
+KEY_VARS = ("GROWATT_AES_KEY", "GROWATT_AES_IV", "GROWATT_AUTH_KEY")
+
+
+def load_keys():
+    missing = [v for v in KEY_VARS if not os.environ.get(v)]
+    if missing:
+        sys.exit(f"set {', '.join(missing)} in the environment")
+    try:
+        return p.Keys.from_text(*(os.environ[v] for v in KEY_VARS))
+    except ValueError as e:
+        sys.exit(str(e))
 
 
 def btsnoop_att_values(path, handle=0x2A):
@@ -46,17 +59,18 @@ def btsnoop_att_values(path, handle=0x2A):
 
 
 class NoahBle:
-    def __init__(self, address, verbose=False):
+    def __init__(self, address, keys, verbose=False):
         from bleak import BleakClient
 
         self.client = BleakClient(address)
+        self.keys = keys
         self.rx = asyncio.Queue()
         self.verbose = verbose
 
     async def __aenter__(self):
         await self.client.connect()
         await self.client.start_notify(p.CHAR_UUID, lambda _, d: self.rx.put_nowait(bytes(d)))
-        if p.parse_set_reply(await self.request(p.auth_request())) != 0:
+        if p.parse_set_reply(await self.request(p.auth_request(self.keys))) != 0:
             raise RuntimeError("authentication rejected")
         return self
 
@@ -78,17 +92,17 @@ class NoahBle:
             frames, buf = p.extract_frames(buf + chunk)
             if not frames:
                 continue
-            proto, _, func, data = p.parse_frame(frames[0])
+            proto, _, func, data = p.parse_frame(self.keys, frames[0])
             print(p.describe(proto, func, data, redact=False))
             return data
 
     async def set_params(self, params):
-        status = p.parse_set_reply(await self.request(p.set_request(params)))
+        status = p.parse_set_reply(await self.request(p.set_request(self.keys, params)))
         if status != 0:
             raise RuntimeError(f"device rejected set, status={status}")
 
     async def query(self, ids):
-        return p.parse_query_reply(await self.request(p.query_request(ids)))[1]
+        return p.parse_query_reply(await self.request(p.query_request(self.keys, ids)))[1]
 
 
 def format_value(value):
@@ -106,7 +120,7 @@ async def scan():
 
 
 async def run_client(args):
-    async with NoahBle(args.address, args.verbose) as noah:
+    async with NoahBle(args.address, load_keys(), args.verbose) as noah:
         params = []
         if args.ssid:
             params += [(p.P_WIFI_SSID, args.ssid), (p.P_WIFI_PASSWORD, args.password or "")]
@@ -123,19 +137,19 @@ async def run_client(args):
         await noah.query([p.P_DHCP_LEASE_0, p.P_DHCP_LEASE_1, p.P_AUTH_KEY])
         await noah.query([p.P_DATETIME, p.P_DATA_INTERVAL, p.P_WIFI_SSID])
         if args.restart:
-            await noah.client.write_gatt_char(p.CHAR_UUID, p.restart_request(), response=True)
+            await noah.client.write_gatt_char(p.CHAR_UUID, p.restart_request(noah.keys), response=True)
             print("restart sent")
 
 
 async def dump(args):
     """Read every parameter id and write them to a text file; the space is 0..145 according to heliobind."""
     values, missing, failed = {}, [], []
-    async with NoahBle(args.address, args.verbose) as noah:
+    async with NoahBle(args.address, load_keys(), args.verbose) as noah:
         ids = list(range(args.last + 1))
         for start in range(0, len(ids), args.batch):
             batch = ids[start : start + args.batch]
             try:
-                status, reply = p.parse_query_reply(await noah.request(p.query_request(batch)))
+                status, reply = p.parse_query_reply(await noah.request(p.query_request(noah.keys, batch)))
             except (TimeoutError, p.ProtocolError) as e:
                 print(f"query {batch} failed: {e!r}", file=sys.stderr)
                 failed += batch
@@ -161,11 +175,12 @@ async def dump(args):
 async def modbus(args):
     """Read Modbus registers via the 0x17 passthrough, to find out what the unit behind the datalogger answers."""
     function = p.MODBUS_READ_INPUT if args.input else p.MODBUS_READ_HOLDING
-    async with NoahBle(args.address, args.verbose) as noah:
+    async with NoahBle(args.address, load_keys(), args.verbose) as noah:
         for start in range(args.start, args.start + args.count, args.batch):
             count = min(args.batch, args.start + args.count - start)
             try:
-                regs = p.parse_modbus_read_reply(await noah.request(p.modbus_read_request(function, start, count)))
+                frame = p.modbus_read_request(noah.keys, function, start, count)
+                regs = p.parse_modbus_read_reply(await noah.request(frame))
             except (TimeoutError, p.ProtocolError) as e:
                 print(f"{start}..{start + count - 1}: {e}")
                 continue
@@ -203,11 +218,11 @@ def main():
     args = ap.parse_args()
 
     if args.cmd == "decode":
-        t0 = None
+        keys, t0 = load_keys(), None
         for ts, frame in btsnoop_att_values(args.file):
             t0 = t0 or ts
             try:
-                proto, _, func, data = p.parse_frame(frame)
+                proto, _, func, data = p.parse_frame(keys, frame)
                 print(f"{(ts - t0) / 1e6:8.3f}  {p.describe(proto, func, data, redact=False)}")
             except (p.ProtocolError, struct.error) as e:
                 print(f"{(ts - t0) / 1e6:8.3f}  <{e}> {frame.hex()}", file=sys.stderr)

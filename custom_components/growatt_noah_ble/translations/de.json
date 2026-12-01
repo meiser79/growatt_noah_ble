@@ -9,6 +9,22 @@
           "address": "Gerät"
         }
       },
+      "keys": {
+        "title": "{name}",
+        "description": "Die Protokoll-Konstanten der Growatt-Bluetooth-Schnittstelle. Sie sind für alle Geräte gleich und nicht Teil dieser Integration.",
+        "data": {
+          "aes_key": "AES-Schlüssel",
+          "aes_iv": "AES-IV",
+          "auth_key": "Authentifizierungsschlüssel",
+          "skip_check": "Verbindungstest überspringen"
+        },
+        "data_description": {
+          "aes_key": "16 Zeichen",
+          "aes_iv": "16 Zeichen",
+          "auth_key": "Gemeinsamer Geräteschlüssel, der in Parameter 0x36 geschrieben wird, 32 Zeichen",
+          "skip_check": "Prüft nur die Länge der Schlüssel. Falsche Schlüssel zeigen sich später an fehlgeschlagenen Abfragen."
+        }
+      },
       "settings": {
         "title": "{name}",
         "description": "Welche Einstellungen soll Home Assistant am NOAH sicherstellen?",
@@ -25,14 +41,32 @@
           "wifi_ssid": "Optional. Wird erneut gesendet, wenn der NOAH die WLAN-Verbindung verliert.",
           "enforce": "Setzt MQTT-Server/-Port sofort zurück, wenn der NOAH sie vergessen hat, und sendet die WLAN-Daten neu, wenn er zweimal in Folge keine WLAN-Verbindung hat."
         }
+      },
+      "reauth_confirm": {
+        "title": "Protokoll-Schlüssel für {name}",
+        "description": "Die Protokoll-Konstanten der Growatt-Bluetooth-Schnittstelle fehlen. Gib sie einmal ein; sie sind für alle Geräte gleich.",
+        "data": {
+          "aes_key": "AES-Schlüssel",
+          "aes_iv": "AES-IV",
+          "auth_key": "Authentifizierungsschlüssel",
+          "skip_check": "Verbindungstest überspringen"
+        },
+        "data_description": {
+          "aes_key": "16 Zeichen",
+          "aes_iv": "16 Zeichen",
+          "auth_key": "Gemeinsamer Geräteschlüssel, der in Parameter 0x36 geschrieben wird, 32 Zeichen",
+          "skip_check": "Prüft nur die Länge der Schlüssel. Falsche Schlüssel zeigen sich später an fehlgeschlagenen Abfragen."
+        }
       }
     },
     "error": {
+      "invalid_keys": "AES-Schlüssel und AES-IV müssen je 16 Zeichen lang sein, und der Authentifizierungsschlüssel darf nicht leer sein.",
       "not_in_range": "NOAH ist nicht in Reichweite eines Bluetooth-Adapters oder -Proxys.",
-      "cannot_connect": "Verbindung oder Anmeldung per Bluetooth fehlgeschlagen. Ist die Hersteller-App noch verbunden?"
+      "cannot_connect": "Bluetooth-Verbindung oder Authentifizierung fehlgeschlagen. Stimmen die Schlüssel, und ist die Hersteller-App nicht verbunden?"
     },
     "abort": {
-      "already_configured": "Dieser NOAH ist bereits eingerichtet."
+      "already_configured": "Dieser NOAH ist bereits eingerichtet.",
+      "reauth_successful": "Die Schlüssel wurden gespeichert."
     }
   },
   "options": {

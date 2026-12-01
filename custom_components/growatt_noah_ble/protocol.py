@@ -6,7 +6,7 @@ Frame (big endian):
     totalLen  = length of the frame without the CRC
     protoVer  = 0x0006 app->device, 0x0007 device->app
     dataLen   = 2 (addr+func) + len(data) before padding
-    AES       = AES-128-CBC, key "<AES key>", iv "<AES IV>",
+    AES       = AES-128-CBC with a 16 byte key and IV that are the same for all devices (see Keys),
                 PKCS#7 padding but none if data is already a multiple of 16
     crc16     = CRC-16/MODBUS over everything before it
 
@@ -24,14 +24,31 @@ This module has no Home Assistant or bleak dependency so the CLI can share it.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import struct
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-KEY = b"<AES key>"
-IV = b"<AES IV>"
-AUTH_KEY = b"<authentication key>"
 APP_SERIAL = b"0000000000"
+
+
+@dataclass(frozen=True)
+class Keys:
+    """The protocol constants. They are not part of this code and have to be entered by the user."""
+
+    aes_key: bytes
+    aes_iv: bytes
+    # written to 0x36 to authenticate; the datalogger accepts it besides the key it stores
+    auth_key: bytes
+
+    @classmethod
+    def from_text(cls, aes_key: str, aes_iv: str, auth_key: str) -> Keys:
+        keys = cls(aes_key.encode(), aes_iv.encode(), auth_key.encode())
+        if len(keys.aes_key) != 16 or len(keys.aes_iv) != 16:
+            raise ValueError("the AES key and IV must be 16 characters each")
+        if not keys.auth_key:
+            raise ValueError("the authentication key must not be empty")
+        return keys
 
 SERVICE_UUID = "000000ff-0000-1000-8000-00805f9b34fb"
 CHAR_UUID = "0000ff01-0000-1000-8000-00805f9b34fb"
@@ -130,21 +147,21 @@ def crc16_modbus(data: bytes) -> int:
     return crc
 
 
-def aes_encrypt(data: bytes) -> bytes:
+def aes_encrypt(keys: Keys, data: bytes) -> bytes:
     # PKCS#7, except that block-aligned data gets no extra padding block
     pad = -len(data) % 16
     data += bytes([pad]) * pad
-    enc = Cipher(algorithms.AES(KEY), modes.CBC(IV)).encryptor()
+    enc = Cipher(algorithms.AES(keys.aes_key), modes.CBC(keys.aes_iv)).encryptor()
     return enc.update(data) + enc.finalize()
 
 
-def aes_decrypt(data: bytes) -> bytes:
-    dec = Cipher(algorithms.AES(KEY), modes.CBC(IV)).decryptor()
+def aes_decrypt(keys: Keys, data: bytes) -> bytes:
+    dec = Cipher(algorithms.AES(keys.aes_key), modes.CBC(keys.aes_iv)).decryptor()
     return dec.update(data) + dec.finalize()
 
 
-def build_frame(func: int, data: bytes, addr: int = 1, proto: int = PROTO_APP) -> bytes:
-    enc = aes_encrypt(data)
+def build_frame(keys: Keys, func: int, data: bytes, addr: int = 1, proto: int = PROTO_APP) -> bytes:
+    enc = aes_encrypt(keys, data)
     body = struct.pack(">HHHBB", 8 + len(enc), proto, 2 + len(data), addr, func) + enc
     return body + struct.pack(">H", crc16_modbus(body))
 
@@ -183,7 +200,7 @@ def extract_frames(buf: bytes) -> tuple[list[bytes], bytes]:
     return frames, buf
 
 
-def parse_frame(frame: bytes) -> tuple[int, int, int, bytes]:
+def parse_frame(keys: Keys, frame: bytes) -> tuple[int, int, int, bytes]:
     """Return (proto, addr, func, plaintext data)."""
     if len(frame) < 10 or crc16_modbus(frame[:-2]) != struct.unpack(">H", frame[-2:])[0]:
         raise ProtocolError("CRC mismatch")
@@ -191,7 +208,7 @@ def parse_frame(frame: bytes) -> tuple[int, int, int, bytes]:
     enc = frame[8:total]
     if len(enc) % 16:
         raise ProtocolError("encrypted part is not block aligned")
-    return proto, addr, func, aes_decrypt(enc)[: data_len - 2]
+    return proto, addr, func, aes_decrypt(keys, enc)[: data_len - 2]
 
 
 def tlv(param_id: int, value: bytes | str) -> bytes:
@@ -209,23 +226,23 @@ def parse_tlvs(buf: bytes) -> list[tuple[int, bytes]]:
     return out
 
 
-def set_request(params: list[tuple[int, bytes | str]]) -> bytes:
+def set_request(keys: Keys, params: list[tuple[int, bytes | str]]) -> bytes:
     block = b"".join(tlv(i, v) for i, v in params)
-    return build_frame(FUNC_SET, APP_SERIAL + struct.pack(">HH", len(params), len(block)) + block)
+    return build_frame(keys, FUNC_SET, APP_SERIAL + struct.pack(">HH", len(params), len(block)) + block)
 
 
-def query_request(ids: list[int]) -> bytes:
+def query_request(keys: Keys, ids: list[int]) -> bytes:
     return build_frame(
-        FUNC_QUERY, APP_SERIAL + struct.pack(">H", len(ids)) + b"".join(struct.pack(">H", i) for i in ids)
+        keys, FUNC_QUERY, APP_SERIAL + struct.pack(">H", len(ids)) + b"".join(struct.pack(">H", i) for i in ids)
     )
 
 
-def auth_request() -> bytes:
-    return set_request([(P_AUTH_KEY, AUTH_KEY)])
+def auth_request(keys: Keys) -> bytes:
+    return set_request(keys, [(P_AUTH_KEY, keys.auth_key)])
 
 
-def restart_request() -> bytes:
-    return set_request([(P_RESTART, "1")])
+def restart_request(keys: Keys) -> bytes:
+    return set_request(keys, [(P_RESTART, "1")])
 
 
 MODBUS_READ_HOLDING = 0x03
@@ -233,11 +250,11 @@ MODBUS_READ_INPUT = 0x04
 
 
 
-def modbus_read_request(function: int, start: int, count: int) -> bytes:
+def modbus_read_request(keys: Keys, function: int, start: int, count: int) -> bytes:
     """0x17 passthrough of a Modbus RTU read to unit 1; the inner CRC is little endian as usual for Modbus."""
     pdu = struct.pack(">BBHH", 1, function, start, count)
     pdu += struct.pack("<H", crc16_modbus(pdu))
-    return build_frame(FUNC_PASSTHROUGH, APP_SERIAL + struct.pack(">H", len(pdu)) + pdu)
+    return build_frame(keys, FUNC_PASSTHROUGH, APP_SERIAL + struct.pack(">H", len(pdu)) + pdu)
 
 
 def parse_modbus_read_reply(data: bytes) -> list[int]:
@@ -273,13 +290,13 @@ def parse_query_reply(data: bytes) -> tuple[int, dict[int, bytes]]:
     return data[12], dict(parse_tlvs(data[13:]))
 
 
-# values not to be logged; the common key is public and stays readable
+# values not to be logged, the authentication key included
 SECRET_PARAMS = (P_AUTH_KEY, P_WIFI_PASSWORD)
 
 
 def _item(param_id: int, value: bytes, redact: bool) -> str:
     name = PARAM_NAMES.get(param_id, hex(param_id))
-    if redact and param_id in SECRET_PARAMS and value != AUTH_KEY:
+    if redact and param_id in SECRET_PARAMS:
         return f"{name}=<{len(value)} bytes redacted>"
     return f"{name}={value!r}"
 

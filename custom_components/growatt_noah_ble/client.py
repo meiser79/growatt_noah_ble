@@ -24,10 +24,11 @@ class NoahConnectError(NoahError):
 
 
 class NoahClient:
-    """Use as `async with NoahClient(ble_device) as noah:`."""
+    """Use as `async with NoahClient(ble_device, keys) as noah:`."""
 
-    def __init__(self, ble_device: BLEDevice) -> None:
+    def __init__(self, ble_device: BLEDevice, keys: p.Keys) -> None:
         self._ble_device = ble_device
+        self._keys = keys
         self._client: BleakClientWithServiceCache | None = None
         self._frames: asyncio.Queue[bytes] = asyncio.Queue()
         self._buf = b""
@@ -41,7 +42,7 @@ class NoahClient:
             except (BleakError, TimeoutError) as err:
                 raise NoahConnectError(f"connection failed: {err}") from err
             await self._client.start_notify(p.CHAR_UUID, self._on_notify)
-            if p.parse_set_reply(await self._request(p.auth_request(), p.FUNC_SET)) != 0:
+            if p.parse_set_reply(await self._request(p.auth_request(self._keys), p.FUNC_SET)) != 0:
                 raise NoahError("authentication rejected")
         except BaseException:
             await self._disconnect()
@@ -75,7 +76,7 @@ class NoahClient:
             except TimeoutError as err:
                 raise NoahError(f"no reply to function 0x{func:02x}") from err
             try:
-                proto, _, reply_func, data = p.parse_frame(raw)
+                proto, _, reply_func, data = p.parse_frame(self._keys, raw)
             except p.ProtocolError as err:
                 raise NoahError(str(err)) from err
             _LOGGER.debug("%s", p.describe(proto, reply_func, data))
@@ -83,13 +84,13 @@ class NoahClient:
                 return data
 
     async def query(self, ids: list[int]) -> dict[int, str]:
-        status, values = p.parse_query_reply(await self._request(p.query_request(ids), p.FUNC_QUERY))
+        status, values = p.parse_query_reply(await self._request(p.query_request(self._keys, ids), p.FUNC_QUERY))
         if status != 0:
             raise NoahError(f"query {ids} failed with status {status}")
         return {i: v.decode(errors="replace") for i, v in values.items()}
 
     async def set(self, params: list[tuple[int, str]]) -> None:
-        status = p.parse_set_reply(await self._request(p.set_request(params), p.FUNC_SET))
+        status = p.parse_set_reply(await self._request(p.set_request(self._keys, params), p.FUNC_SET))
         if status != 0:
             raise NoahError(f"set {[i for i, _ in params]} failed with status {status}")
 
@@ -97,7 +98,7 @@ class NoahClient:
         """Restart the datalogger; it drops BLE and WLAN and reconnects."""
         assert self._client
         # the logger may reboot before it answers, so don't insist on a reply
-        await self._client.write_gatt_char(p.CHAR_UUID, p.restart_request(), response=True)
+        await self._client.write_gatt_char(p.CHAR_UUID, p.restart_request(self._keys), response=True)
         try:
             raw = await asyncio.wait_for(self._frames.get(), 5)
             _LOGGER.debug("restart reply: %s", raw.hex())
