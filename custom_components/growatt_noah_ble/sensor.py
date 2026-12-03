@@ -15,7 +15,7 @@ from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCatego
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import protocol as p
+from . import protocol as p, proxy
 from .coordinator import NoahConfigEntry, NoahData
 from .entity import NoahEntity
 
@@ -139,7 +139,11 @@ SENSORS = [
 async def async_setup_entry(
     hass: HomeAssistant, entry: NoahConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities(NoahSensor(entry.runtime_data, d) for d in SENSORS)
+    for subentry_id, coordinator in entry.runtime_data.items():
+        async_add_entities(
+            [NoahSensor(coordinator, d) for d in SENSORS] + [ProxySensor(coordinator, "proxy")],
+            config_subentry_id=subentry_id,
+        )
 
 
 class NoahSensor(NoahEntity, SensorEntity):
@@ -158,3 +162,30 @@ class NoahSensor(NoahEntity, SensorEntity):
         if self.entity_description.attributes is None:
             return None
         return self.entity_description.attributes(self.coordinator.data)
+
+
+class ProxySensor(NoahEntity, SensorEntity):
+    """Best connectable Bluetooth path to the NOAH. Home Assistant picks the path itself."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # the signal strengths change all the time and are not worth recording
+    _unrecorded_attributes = frozenset({"scanners", "rssi", "last_error"})
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str | None:
+        best = proxy.best_path(proxy.paths(self.hass, self.coordinator.address))
+        return best.name if best else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        found = proxy.paths(self.hass, self.coordinator.address)
+        best = proxy.best_path(found)
+        return {
+            "rssi": best.rssi if best else None,
+            "scanners": [{"name": s.name, "rssi": s.rssi, "connectable": s.connectable} for s in found],
+            "last_error": self.coordinator.data.last_error,
+        }

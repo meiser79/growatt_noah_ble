@@ -29,7 +29,7 @@ class NoahEntity(CoordinatorEntity[NoahCoordinator]):
             connections={(CONNECTION_BLUETOOTH, coordinator.address)},
             manufacturer="Growatt",
             model=p.model_name(params.get(p.P_DEVICE_TYPE)),
-            name=coordinator.config_entry.title,
+            name=coordinator.title,
             serial_number=params.get(p.P_SERIAL),
             sw_version=params.get(p.P_FIRMWARE),
             hw_version=params.get(p.P_HW_VERSION),

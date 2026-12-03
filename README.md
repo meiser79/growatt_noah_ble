@@ -12,11 +12,13 @@ The integration **only handles configuration**. It does not process the measurem
 - **Reconnect WLAN:** If the NOAH reports no WLAN connection on two polls in a row, the WLAN name and password are sent again and the datalogger re-establishes the connection. The WLAN name is read back, and the status is checked again 30 seconds later. If only the MQTT server is unreachable, the WLAN credentials are not re-sent.
 - **Poll on Bluetooth advertisement:** If the NOAH is unreachable, the integration polls as soon as it advertises again instead of waiting for the next interval. After a failed session it waits 5 minutes before the next attempt; if the connection could not be established at all (e.g. Bluetooth adapter still starting after a reboot), only 1 minute.
 - **Short connections:** Each poll takes about 4 seconds; the connection is closed afterwards.
-- **Bluetooth proxies:** Uses Home Assistant's Bluetooth stack, so it also works through ESPHome Bluetooth proxies.
+- **Bluetooth proxies:** Uses Home Assistant's Bluetooth stack, so it also works through ESPHome Bluetooth proxies. The "Bluetooth proxy" sensor shows which scanner receives the NOAH best. A session is aborted after 90 seconds, so a hanging connection cannot block a proxy slot.
+- **Several NOAHs:** All NOAHs share one integration entry with the protocol keys and the settings; each NOAH is a sub-entry with its own device.
+- **Logbook:** Restoring the MQTT server, re-sending the WLAN credentials and losing or regaining Bluetooth contact are written to the logbook.
 
 ## Requirements
 
-- Home Assistant 2025.2 or newer
+- Home Assistant 2025.3 or newer
 - A connectable Bluetooth adapter or ESPHome Bluetooth proxy within range of the NOAH
 - No additional Python packages (`bleak`, `bleak-retry-connector` and `cryptography` ship with Home Assistant)
 
@@ -38,7 +40,7 @@ The integration **only handles configuration**. It does not process the measurem
    If the NOAH is detected, it also shows up directly as a discovered device. It is recognised by the service UUID `0x00FF` together with the manufacturer data `G:61#…` or `g:61#…` (company ID `0x3A47` or `0x3A67`). The case of the letter is a state: `G` while the key stored in `0x36` differs from the common key, usually because the vendor app bound the NOAH to an account, and `g` while it holds the common key. Neither condition is enough on its own: unrelated ESP32 devices advertise `0x00FF` too, and other Growatt devices send `g:` without it. Other Growatt dataloggers in range (NEXA, GroPlug, a neighbour's NOAH) can still show up; check the MAC before adding one.
 2. Select the NOAH or enter its Bluetooth MAC address (see *Settings → Bluetooth → Advertisement monitor*).
 3. Enter the protocol keys (see below). The integration connects to the NOAH once to check them; with *Skip connection test*, e.g. while the NOAH is asleep at night, only their length is checked.
-4. Enter the settings:
+4. Enter the settings. They apply to all NOAHs:
 
 | Option | Meaning |
 |---|---|
@@ -50,6 +52,8 @@ The integration **only handles configuration**. It does not process the measurem
 
 The options can be changed later via *Configure*.
 
+Further NOAHs are added with *Add NOAH* on the integration page, or by confirming a discovered NOAH. Neither asks for keys or settings again.
+
 ### Protocol keys
 
 The Bluetooth interface is encrypted and requires an authentication key. These three values are the same for every Growatt datalogger, but they are not part of this integration and have to be entered during setup:
@@ -60,7 +64,11 @@ The Bluetooth interface is encrypted and requires an authentication key. These t
 | AES IV | 16 characters |
 | Authentication key | Common device key written to parameter `0x36`, 32 characters |
 
-When a second NOAH is added, the values of the first are offered. If an entry has no valid keys, Home Assistant asks for them via *Re-authentication required*.
+They are entered once and used for every NOAH. If they are missing or invalid, Home Assistant asks for them via *Re-authentication required*; the connection test then uses the first NOAH.
+
+### Upgrading from 1.2 or earlier
+
+Up to version 1.2 there was one entry per NOAH. On the first start of 1.3 they are merged into one entry with a sub-entry per NOAH. Entity IDs, unique IDs and devices are kept, so history and automations keep working. The protocol keys are taken from the old entries; if none has valid keys (versions before 1.2), Home Assistant asks for them. If the settings of the old entries differ, those of one entry are used for all and the log shows a warning. There is no way back to 1.2 or earlier without setting the integration up again.
 
 ## Entities
 
@@ -79,6 +87,7 @@ When a second NOAH is added, the values of the first are offered. If an entry ha
 | Data interval | Sensor (diagnostic) | How often the NOAH publishes its data via MQTT, in seconds (5 by default) |
 | Bluetooth key | Sensor (diagnostic, disabled) | Key stored in `0x36`, see below |
 | Last Bluetooth contact | Sensor (diagnostic) | Time of the last successful poll |
+| Bluetooth proxy | Sensor (diagnostic) | Strongest connectable scanner that receives the NOAH; attributes list all scanners with RSSI and the last error |
 | MQTT last restored | Sensor (diagnostic) | When the integration last corrected the MQTT server |
 | WLAN last reconnected | Sensor (diagnostic) | When the WLAN credentials were last sent |
 | WLAN connection | Binary sensor | On when the NOAH is connected to the WLAN router |
@@ -137,6 +146,8 @@ logger:
   logs:
     custom_components.growatt_noah_ble: debug
 ```
+
+Without debug logging, a warning is logged after three failed polls in a row, listing the scanners that receive the NOAH, and another one when it is reachable again.
 
 The log then shows every connection ("Connecting to NOAH …" / "Disconnected from NOAH …"), every received Bluetooth notification as raw `rx …`, and every command decrypted in plain text. The WLAN password and the Bluetooth key, the authentication key included, are replaced by `<n bytes redacted>`. The command line tool shows them in plain text.
 

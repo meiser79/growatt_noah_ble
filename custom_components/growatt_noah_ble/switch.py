@@ -15,7 +15,8 @@ from .entity import NoahEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: NoahConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([PollingSwitch(entry.runtime_data, "polling")])
+    for subentry_id, coordinator in entry.runtime_data.items():
+        async_add_entities([PollingSwitch(coordinator, "polling")], config_subentry_id=subentry_id)
 
 
 class PollingSwitch(NoahEntity, SwitchEntity, RestoreEntity):

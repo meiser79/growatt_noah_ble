@@ -12,16 +12,17 @@ from .entity import NoahEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: NoahConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    c = entry.runtime_data
-    async_add_entities(
-        [
-            NoahButton(c, "apply_mqtt", c.async_apply_mqtt),
-            NoahButton(c, "reconnect_wifi", c.async_reconnect_wifi),
-            NoahButton(c, "sync_clock", c.async_sync_clock),
-            NoahButton(c, "restart", c.async_restart, ButtonDeviceClass.RESTART),
-            NoahButton(c, "refresh", c.async_request_refresh),
-        ]
-    )
+    for subentry_id, c in entry.runtime_data.items():
+        async_add_entities(
+            [
+                NoahButton(c, "apply_mqtt", c.async_apply_mqtt),
+                NoahButton(c, "reconnect_wifi", c.async_reconnect_wifi),
+                NoahButton(c, "sync_clock", c.async_sync_clock),
+                NoahButton(c, "restart", c.async_restart, ButtonDeviceClass.RESTART),
+                NoahButton(c, "refresh", c.async_request_refresh),
+            ],
+            config_subentry_id=subentry_id,
+        )
 
 
 class NoahButton(NoahEntity, ButtonEntity):

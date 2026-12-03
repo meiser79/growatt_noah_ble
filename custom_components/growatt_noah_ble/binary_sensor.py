@@ -12,15 +12,16 @@ from .entity import NoahEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: NoahConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    coordinator = entry.runtime_data
-    async_add_entities(
-        [
-            WifiSensor(coordinator, "wifi"),
-            ServerSensor(coordinator, "server"),
-            MqttProblemSensor(coordinator, "mqtt_problem"),
-            BluetoothSensor(coordinator, "bluetooth"),
-        ]
-    )
+    for subentry_id, coordinator in entry.runtime_data.items():
+        async_add_entities(
+            [
+                WifiSensor(coordinator, "wifi"),
+                ServerSensor(coordinator, "server"),
+                MqttProblemSensor(coordinator, "mqtt_problem"),
+                BluetoothSensor(coordinator, "bluetooth"),
+            ],
+            config_subentry_id=subentry_id,
+        )
 
 
 class WifiSensor(NoahEntity, BinarySensorEntity):

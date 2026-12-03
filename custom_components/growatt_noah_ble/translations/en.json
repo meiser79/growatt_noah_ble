@@ -26,8 +26,8 @@
         }
       },
       "settings": {
-        "title": "{name}",
-        "description": "Which settings should Home Assistant keep on the NOAH?",
+        "title": "Shared settings",
+        "description": "Applies to all NOAHs.",
         "data": {
           "mqtt_host": "MQTT server",
           "mqtt_port": "MQTT port",
@@ -41,6 +41,10 @@
           "wifi_ssid": "Optional. Re-sent when the NOAH loses its WLAN connection.",
           "enforce": "Restores the MQTT server/port as soon as the NOAH forgets them and re-sends the WLAN credentials if the NOAH has no WLAN connection on two polls in a row."
         }
+      },
+      "confirm": {
+        "title": "{name}",
+        "description": "Add this NOAH?"
       },
       "reauth_confirm": {
         "title": "Protocol keys for {name}",
@@ -66,6 +70,8 @@
     },
     "abort": {
       "already_configured": "This NOAH is already configured.",
+      "device_added": "NOAH added.",
+      "use_add_device": "Already set up. Use 'Add NOAH' for more devices.",
       "reauth_successful": "The keys were saved."
     }
   },
@@ -140,6 +146,9 @@
       },
       "last_contact": {
         "name": "Last Bluetooth contact"
+      },
+      "proxy": {
+        "name": "Bluetooth proxy"
       }
     },
     "binary_sensor": {
@@ -176,6 +185,26 @@
     "switch": {
       "polling": {
         "name": "Bluetooth polling"
+      }
+    }
+  },
+  "config_subentries": {
+    "noah": {
+      "entry_type": "NOAH",
+      "initiate_flow": {
+        "user": "Add NOAH"
+      },
+      "step": {
+        "user": {
+          "title": "Select NOAH",
+          "description": "Select the NOAH or enter its Bluetooth MAC address.",
+          "data": {
+            "address": "Device"
+          }
+        }
+      },
+      "abort": {
+        "already_configured": "This NOAH is already configured."
       }
     }
   }

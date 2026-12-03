@@ -5,6 +5,15 @@ CONF_AES_KEY = "aes_key"
 CONF_AES_IV = "aes_iv"
 CONF_AUTH_KEY = "auth_key"
 
+TITLE = "Growatt NOAH"
+# config entry subentry type: one per NOAH
+SUBENTRY_NOAH = "noah"
+
+# failed polls in a row before a warning is logged
+FAILED_POLLS_BEFORE_WARNING = 3
+# upper limit for one BLE session, so a hanging connection cannot block a proxy slot
+SESSION_TIMEOUT = 90
+
 CONF_MQTT_HOST = "mqtt_host"
 CONF_MQTT_PORT = "mqtt_port"
 CONF_WIFI_SSID = "wifi_ssid"

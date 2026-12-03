@@ -42,7 +42,8 @@ class NoahClient:
             except (BleakError, TimeoutError) as err:
                 raise NoahConnectError(f"connection failed: {err}") from err
             await self._client.start_notify(p.CHAR_UUID, self._on_notify)
-            if p.parse_set_reply(await self._request(p.auth_request(self._keys), p.FUNC_SET)) != 0:
+            reply = await self._request(p.auth_request(self._keys), p.FUNC_SET)
+            if self._parse(p.parse_set_reply, reply) != 0:
                 raise NoahError("authentication rejected")
         except BaseException:
             await self._disconnect()
@@ -53,9 +54,19 @@ class NoahClient:
         await self._disconnect()
 
     async def _disconnect(self) -> None:
-        if self._client:
-            await self._client.disconnect()
-            self._client = None
+        client, self._client = self._client, None
+        if client:
+            try:
+                await client.disconnect()
+            except (BleakError, TimeoutError) as err:
+                _LOGGER.warning("Disconnecting from %s failed: %s", self._ble_device.address, err)
+
+    @staticmethod
+    def _parse(parser, data: bytes):
+        try:
+            return parser(data)
+        except p.ProtocolError as err:
+            raise NoahError(str(err)) from err
 
     def _on_notify(self, _sender, data: bytearray) -> None:
         # replies may be split over several notifications if the MTU is small
@@ -84,13 +95,14 @@ class NoahClient:
                 return data
 
     async def query(self, ids: list[int]) -> dict[int, str]:
-        status, values = p.parse_query_reply(await self._request(p.query_request(self._keys, ids), p.FUNC_QUERY))
+        reply = await self._request(p.query_request(self._keys, ids), p.FUNC_QUERY)
+        status, values = self._parse(p.parse_query_reply, reply)
         if status != 0:
             raise NoahError(f"query {ids} failed with status {status}")
         return {i: v.decode(errors="replace") for i, v in values.items()}
 
     async def set(self, params: list[tuple[int, str]]) -> None:
-        status = p.parse_set_reply(await self._request(p.set_request(self._keys, params), p.FUNC_SET))
+        status = self._parse(p.parse_set_reply, await self._request(p.set_request(self._keys, params), p.FUNC_SET))
         if status != 0:
             raise NoahError(f"set {[i for i, _ in params]} failed with status {status}")
 
